@@ -1,9 +1,11 @@
-/* Krillion BCC — game logic */
+/* Krillion BCC — game logic (season 2: one global round per day, no sign-in) */
 {
 'use strict';
 const PACK = window.PACK, E = window.Engine, S = window.Sprites;
-const CFG = Object.assign({supabaseUrl: '', supabaseKey: '', liveTiers: false, oneRoundPerDay: true, countdown: 3}, window.KRILLION_CONFIG || {});
-const PACK_ID = PACK.format + '-' + PACK.version;
+const CFG = Object.assign({supabaseUrl: '', supabaseKey: '', liveTiers: false, countdown: 3}, window.KRILLION_CONFIG || {});
+const PACK_ID = PACK.id || (PACK.format + '-' + PACK.version);
+const TZ = PACK.tz || 'Europe/Warsaw';
+const DAYS = PACK.days;
 const CAT = Object.fromEntries(PACK.categories.map(c => [c.id, c]));
 const ORDER = PACK.categories.slice().sort((a, b) => b.points - a.points).map(c => c.id);
 const EMOJI = {plankton: '⬜', 'too-clever': '🟧', schooler: '🟦', rare: '🟥', 'deep-cut': '🟪', krillion: '🟨', miss: '⬛'};
@@ -14,12 +16,23 @@ const store = {
   get(k, d) { try { const v = localStorage.getItem('kbcc:' + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { localStorage.setItem('kbcc:' + k, JSON.stringify(v)); } catch {} }
 };
-const today = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+// the round changes at midnight in Poland for everyone, whatever the phone's own time zone
+const warsaw = () => Object.fromEntries(new Intl.DateTimeFormat('en-GB', {timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23'}).formatToParts(new Date()).map(p => [p.type, p.value]));
+const today = () => { const p = warsaw(); return `${p.year}-${p.month}-${p.day}`; };
+const secsToMidnight = () => { const p = warsaw(); return 86400 - (+p.hour * 3600 + +p.minute * 60 + +p.second); };
+const fmtDate = d => new Date(d + 'T12:00:00').toLocaleDateString('pl-PL', {day: 'numeric', month: 'long'});
+const fmtLeft = s => [Math.floor(s / 3600), Math.floor(s / 60) % 60, s % 60].map(v => String(v).padStart(2, '0')).join(':');
 let DEVICE = store.get('device', null);
 if (!DEVICE) { DEVICE = (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2) + Date.now()); store.set('device', DEVICE); }
-PACK.rounds.forEach(r => r.questions.forEach(q => { q._idx = E.buildIndex(q); }));
-const roundById = id => PACK.rounds.find(r => r.id === id);
-
+const ROUNDS = {};
+async function loadRound(day) {
+  if (ROUNDS[day.date]) return ROUNDS[day.date];
+  const r = await fetch('rounds/' + day.date + '.json', {cache: 'no-cache'}).then(x => { if (!x.ok) throw new Error('HTTP ' + x.status); return x.json(); });
+  r.title = 'Runda ' + day.n; r.day = day;
+  r.questions.forEach(q => { q._idx = E.buildIndex(q); });
+  return (ROUNDS[day.date] = r);
+}
+const dayByDate = d => DAYS.find(x => x.date === d);
 // ================= Supabase (optional) =================
 const SB = (CFG.supabaseUrl && CFG.supabaseKey) ? {
   async rpc(name, body) {
@@ -106,12 +119,16 @@ function buildWorld() {
   for (let i = 0; i < 46; i++) {
     const d = 30 + rnd() * 6600, dir = rnd() > .5 ? 1 : -1, sz = 2 + Math.floor(rnd() * 3);
     const shade = Math.max(8, Math.round(28 - d / 300));
-    h += `<div class="fish" style="top:${yAt(d)}px;--dir:${dir};animation-duration:${18 + rnd() * 30}s;animation-delay:-${rnd() * 40}s;${dir < 0 ? 'animation-direction:reverse;' : ''}">${S.fish(sz, {a: `rgb(${shade},${shade + 12},${shade + 28})`, b: `rgb(${shade},${shade + 12},${shade + 28})`, k: `rgb(${shade},${shade + 12},${shade + 28})`})}</div>`;
+    h += `<div class="fish" style="top:${yAt(d)}px;--dir:${dir};animation-duration:${18 + rnd() * 30}s;animation-delay:-${rnd() * 40}s;${dir < 0 ? 'animation-direction:reverse;' : ''}">${S.fish(sz, `rgb(${shade},${shade + 12},${shade + 28})`)}</div>`;
   }
   for (let i = 0; i < 26; i++) {
     const d = 320 + rnd() * 6650, left = rnd() > .5, ht = 70 + Math.floor(rnd() * 140), col = `rgb(${10 + Math.round(rnd() * 8)},${26 + Math.round(rnd() * 14)},${40 + Math.round(rnd() * 16)})`;
     let r = ''; const w = 9; for (let y = 0; y < ht / 6; y++) { const x = Math.round(3 + Math.sin(y / 2.2) * 2); r += `<rect x="${x}" y="${y}" width="3" height="1" fill="${col}"/>`; if (y % 4 === 1) r += `<rect x="${x + (y % 8 === 1 ? 3 : -2)}" y="${y}" width="2" height="1" fill="${col}"/>`; }
     h += `<div class="kelp" style="top:${yAt(d) - ht}px;${left ? 'left:' + Math.round(rnd() * 6) + '%' : 'right:' + (52 + Math.round(rnd() * 30)) + 'px'};animation-delay:-${rnd() * 5}s"><svg viewBox="0 0 ${w} ${Math.ceil(ht / 6)}" width="${w * 6}" height="${ht}" shape-rendering="crispEdges">${r}</svg></div>`;
+  }
+  for (let i = 0; i < 9; i++) {
+    const d = 900 + rnd() * 5600;
+    h += `<div class="jelly" style="top:${yAt(d)}px;left:${8 + rnd() * 80}%;animation-delay:-${rnd() * 9}s;opacity:${.25 + rnd() * .3}">${S.jelly(2 + Math.floor(rnd() * 2))}</div>`;
   }
   h += `<div class="seabed" style="top:${yAt(MAXD + 30)}px;height:420px"></div>`;
   world.innerHTML = h;
@@ -130,88 +147,87 @@ function camTo(y, ms) {
 addEventListener('resize', () => { const d = run ? run.depth : 0; buildWorld(); setCam(run ? yAt(d) - TAGY() : 0); });
 
 // ================= state =================
-let run = null, timerRAF = 0, pending = null, busy = false;
-const results = () => store.get('results', {});
+let run = null, timerRAF = 0, pending = null, busy = false, cdTimer = 0, testDay = null;
+const results = () => store.get('results2', {});
 const isTest = () => !!store.get('adminTest', false);
-function playedToday() { const r = results(); return Object.values(r).some(x => x.date === today()); }
-function roundState(rid) {
-  if (isTest()) return {open: true, test: true};
-  const r = results()[rid];
-  if (r) return {done: true, r};
-  if (CFG.oneRoundPerDay && playedToday()) return {locked: true};
-  return {open: true};
-}
 
 // ================= home =================
-let selRound = null;
 function tierLegend() { return `<div class="tiers">${PACK.categories.map(c => `<div style="--tc:${c.color}">${S.ICON[c.id](2)}${esc(c.name)}<span>${c.points}</span></div>`).join('')}</div>`; }
 function home() {
+  clearInterval(cdTimer);
   $('#hud').hidden = true; $('#log').hidden = true; $('#reveal').hidden = true; $('#card').hidden = true;
   $('#dock').classList.add('down'); $('#tagWrap').hidden = true; $('#dim').style.opacity = 0;
   $('#krill').hidden = true;
-  const st = PACK.rounds.map(r => [r, roundState(r.id)]);
-  if (!selRound || !roundState(selRound).open) selRound = (st.find(([, s]) => s.open) || [])[0]?.id || null;
+  const t = today(), day = dayByDate(t), res = results(), done = day && res[day.date], test = isTest();
+  if (test && !testDay) testDay = (day || DAYS[0]).date;
+  let mid = '', btn = '', act = null;
+  if (test) {
+    mid = `<div class="panel"><h3>TRYB TESTOWY · WYBIERZ DZIEŃ</h3><div class="days">${DAYS.map(d => `<button class="rb ${testDay === d.date ? 'sel' : ''}" data-d="${d.date}">${d.n}<small>${esc(fmtDate(d.date))}</small></button>`).join('')}</div>
+      <p style="font-size:17px;color:var(--gold)">Wyniki testowe nie są zapisywane. <button class="sbtn" id="endTest" style="font-size:16px;padding:2px 8px">WYŁĄCZ TRYB TESTOWY</button></p></div>`;
+    btn = '▼ ZACZNIJ TERAZ ▼'; act = () => begin(dayByDate(testDay));
+  } else if (!day) {
+    mid = t < DAYS[0].date ? `<div class="today">START ${esc(fmtDate(DAYS[0].date).toUpperCase())}</div>`
+      : `<div class="today">KONIEC SEZONU</div><p class="todayp">Dzięki za wszystkie nurkowania! Nowe pytania już wkrótce.</p>`;
+  } else if (done) {
+    mid = `<div class="today done">RUNDA ${day.n} · ${esc(fmtDate(day.date).toUpperCase())} ✓</div>
+      <p class="todayp">Twój wynik: <b>${(done.score * 10).toLocaleString('pl-PL')} m</b> · ${done.score} pkt</p>
+      <p class="todayp">Nowa runda za <b id="cd">${fmtLeft(secsToMidnight())}</b></p>`;
+    btn = 'ZOBACZ DZIENNIK'; act = () => showLog(done, true);
+  } else {
+    mid = `<div class="today">RUNDA ${day.n} · ${esc(fmtDate(day.date).toUpperCase())}</div><p class="todayp">Ta sama runda dla wszystkich. Nowa codziennie o północy.</p>`;
+    btn = '▼ ZACZNIJ TERAZ ▼'; act = () => begin(day);
+  }
   $('#home').hidden = false;
   $('#home').innerHTML = `
   <div class="hero"><h1>KRILLION<span class="bcc">BCC</span></h1>
     <div class="tagline">CODZIENNE NURKOWANIE</div>
     <div class="sub">7 pytań · 25 sekund · rzadsze odpowiedzi toną głębiej</div></div>
-  <div class="panel"><h3>TWOJE IMIĘ</h3><input class="field" id="name" maxlength="40" placeholder="np. Krystian" value="${esc(store.get('name', ''))}" autocomplete="nickname"></div>
-  <div class="panel"><h3>WYBIERZ RUNDĘ</h3><div class="rounds">${st.map(([r, s]) => `<button class="rb ${s.done ? 'done' : ''} ${selRound === r.id ? 'sel' : ''}" data-r="${r.id}" ${s.open ? '' : 'disabled'}>${esc(r.title.toUpperCase())}<small>${s.done ? '✓ ' + (s.r.score * 10).toLocaleString('pl-PL') + ' m' : s.locked ? 'jutro' : 'dostępna'}</small></button>`).join('')}</div>
-    ${isTest() ? '<p style="font-size:17px;color:var(--gold)">TRYB TESTOWY ADMINA: wszystkie rundy otwarte, wyniki nie trafiają do statystyk. <button class="sbtn" id="endTest" style="font-size:16px;padding:2px 8px">WYŁĄCZ</button></p>' : CFG.oneRoundPerDay ? '<p style="font-size:17px;color:var(--muted)">Każdą rundę można zagrać raz, jedną dziennie.</p>' : ''}</div>
-  <div class="err" id="err"></div>
-  <button class="begin" id="begin" ${selRound ? '' : 'disabled'}>${selRound ? '▼ ZACZNIJ ZANURZANIE ▼' : st.every(([, s]) => s.done) ? 'WSZYSTKIE RUNDY ZAGRANE ✓' : 'KOLEJNA RUNDA JUTRO'}</button>
-  <div class="links"><button id="lHow">JAK GRAĆ</button><button id="lLog">DZIENNIK</button>${SB ? '<button id="lRank">RANKING</button>' : ''}</div>
-  <div class="foot">Gra fanowska, nieoficjalna · pytania z BMM, BCC Media, Hidden Treasures, Samvirk i bcc.no</div>`;
-  document.querySelectorAll('.rb').forEach(b => b.onclick = () => { selRound = b.dataset.r; home(); });
-  if ($('#endTest')) $('#endTest').onclick = () => { store.set('adminTest', false); home(); };
-  $('#begin').onclick = begin;
-  $('#name').onkeydown = e => { if (e.key === 'Enter') begin(); };
+  ${test ? mid : `<div class="panel todaybox">${mid}</div>`}
+  ${btn ? `<button class="begin" id="begin">${btn}</button>` : ''}
+  <div class="links"><button id="lHow">JAK GRAĆ</button><button id="lLog">DZIENNIK</button><button id="lBug">ZGŁOŚ BŁĄD</button></div>
+  <div class="foot">Gra fanowska, nieoficjalna · pytania z BMM, BCC Media, Hidden Treasures, Samvirk, bcc.no i z Biblii</div>`;
+  if (act) $('#begin').onclick = act;
+  document.querySelectorAll('.days .rb').forEach(b => b.onclick = () => { testDay = b.dataset.d; home(); });
+  if ($('#endTest')) $('#endTest').onclick = () => { store.set('adminTest', false); testDay = null; home(); };
   $('#lHow').onclick = howTo;
-  $('#lLog').onclick = () => { const r = results(); const ids = Object.keys(r); if (!ids.length) return toast('Jeszcze nie nurkowałeś.'); showLog(r[ids[ids.length - 1]], true); };
-  if (SB) $('#lRank').onclick = rankings;
+  $("#lLog").onclick = showHistory;
+  $('#lBug').onclick = bugReport;
+  if (done && !test) cdTimer = setInterval(() => {
+    const s = secsToMidnight();
+    if (today() !== t) { home(); return; }
+    if ($('#cd')) $('#cd').textContent = fmtLeft(s);
+  }, 1000);
 }
 function howTo() {
-  modal(`<h3>JAK GRAĆ</h3><p>Każda runda to 7 pytań. Na każde masz 25 sekund i jedną odpowiedź.</p>
+  modal(`<h3>JAK GRAĆ</h3><p>Codziennie o północy startuje nowa runda: 7 pytań, takich samych dla wszystkich. Na każde masz 25 sekund i jedną odpowiedź.</p>
   <p>Każda poprawna odpowiedź się liczy, ale <b style="color:var(--gold)">im mniej osób ją poda, tym więcej punktów</b> i tym głębiej tonie Twoja odpowiedź.</p>
   <p>Gra poprawia literówki i rozumie nazwy po norwesku. Gdy podświetli się podpowiedź, naciśnij NURKUJ jeszcze raz, żeby ją zatwierdzić, albo pisz dalej.</p>
+  <p>Nie trzeba się logować. Twój wynik zapisuje się w tej przeglądarce.</p>
   ${tierLegend()}<p style="color:var(--muted);font-size:18px">Maksymalnie 700 punktów, czyli 7000 m.</p>`);
 }
-async function rankings() {
-  modal(`<h3>RANKING</h3><div class="row" style="justify-content:flex-start;margin-bottom:8px" id="rkTabs"><button class="sbtn p" data-t="all">OGÓLNY</button>${PACK.rounds.map(r => `<button class="sbtn" data-t="${r.id}">${esc(r.title.toUpperCase())}</button>`).join('')}</div><div id="rk">Ładowanie…</div>`);
-  const show = async tab => {
-    document.querySelectorAll('#rkTabs button').forEach(b => b.classList.toggle('p', b.dataset.t === tab));
-    $('#rk').textContent = 'Ładowanie…';
-    try {
-      if (tab === 'all') {
-        const rows = await SB.rpc('leaderboard_all', {p_pack: PACK_ID}) || [];
-        $('#rk').innerHTML = rows.length ? `<p style="font-size:17px;color:var(--muted)">Suma wszystkich rund. Kliknij osobę, żeby zobaczyć jej odpowiedzi.</p><table class="lb">${rows.map((x, i) => `<tr data-k="${esc(x.player_key)}" data-n="${esc(x.player)}" style="cursor:pointer"><td>${i + 1}.</td><td>${esc(x.player)}<br><small style="color:var(--muted)">${PACK.rounds.map(r => x.rounds && x.rounds[r.id] != null ? esc(r.title.replace('Runda ', 'R')) + ': ' + x.rounds[r.id] : '').filter(Boolean).join(' · ')}</small></td><td>${(x.total * 10).toLocaleString('pl-PL')} m<br><small style="color:var(--muted)">${x.total} pkt</small></td></tr>`).join('')}</table>` : '<p>Nikt jeszcze nie zagrał.</p>';
-        document.querySelectorAll('#rk tr[data-k]').forEach(tr => tr.onclick = () => playerDetail(tr.dataset.k, tr.dataset.n));
-      } else {
-        const rows = await SB.rpc('leaderboard', {p_pack: PACK_ID, p_round: tab}) || [];
-        $('#rk').innerHTML = rows.length ? `<table class="lb">${rows.map((x, i) => `<tr><td>${i + 1}.</td><td>${esc(x.player)}</td><td>${(x.score * 10).toLocaleString('pl-PL')} m</td></tr>`).join('')}</table>` : '<p>Nikt jeszcze nie zagrał.</p>';
-      }
-    } catch { $('#rk').textContent = 'Nie udało się wczytać rankingu.'; }
-  };
-  document.querySelectorAll('#rkTabs button').forEach(b => b.onclick = () => show(b.dataset.t));
-  show('all');
+function showHistory() {
+  const r = results(), list = Object.values(r).sort((a, b) => b.date.localeCompare(a.date));
+  if (!list.length) return toast('Jeszcze nie nurkowałeś.');
+  modal(`<h3>DZIENNIK</h3><table class="lb">${list.map(x => `<tr data-d="${esc(x.date)}" style="cursor:pointer"><td>${esc(x.title || '')}</td><td>${esc(fmtDate(x.date))}</td><td>${(x.score * 10).toLocaleString('pl-PL')} m<br><small style="color:var(--muted)">${x.results.map(q => EMOJI[q.tier || 'miss']).join('')}</small></td></tr>`).join('')}</table>
+    <p style="font-size:17px;color:var(--muted)">Średnio ${Math.round(list.reduce((a, x) => a + x.score, 0) / list.length * 10).toLocaleString('pl-PL')} m · ${list.length} ${list.length === 1 ? 'nurkowanie' : 'nurkowań'}</p>`);
+  document.querySelectorAll('.modal tr[data-d]').forEach(tr => tr.onclick = () => { document.querySelector('.modal').remove(); showLog(r[tr.dataset.d], true); });
 }
-async function playerDetail(key, name) {
-  modal(`<h3>${esc(name.toUpperCase())}</h3><div id="pd">Ładowanie…</div>`);
-  try {
-    const rows = await SB.rpc('player_answers', {p_pack: PACK_ID, p_key: key}) || [];
-    const by = {}; rows.forEach(r => { by[r.question_id] = r; });
-    const played = new Set(rows.map(r => r.round));
-    $('#pd').innerHTML = PACK.rounds.filter(R => played.has(R.id)).map(R => {
-      let sum = 0;
-      const lines = R.questions.map((q, i) => {
-        const r = by[q.id], a = r && q.answers.find(x => x.key === r.answer_key), tier = r && (r.tier || (a && a.c)), c = tier ? CAT[tier] : null;
-        const pts = r ? (r.points ?? (c ? c.points : 0)) : 0; sum += pts;
-        return `<div class="rej" style="border-left:4px solid ${c ? c.color : '#3d4f6e'};padding-left:8px"><span>${esc(q.prompt)}<br><b style="color:${c ? c.color : 'var(--muted)'}">${esc(a ? a.t : r ? r.answer_key : '— brak odpowiedzi')}</b></span><span style="color:${c ? c.color : 'var(--muted)'};flex:none">${pts} pkt<br><small>${esc(c ? c.name : 'pudło')}</small></span></div>`;
-      }).join('');
-      return `<h3 style="margin-top:12px">${esc(R.title.toUpperCase())} · ${sum} PKT · ${(sum * 10).toLocaleString('pl-PL')} M</h3>${lines}`;
-    }).join('') || '<p>Brak odpowiedzi.</p>';
-  } catch { $('#pd').textContent = 'Nie udało się wczytać odpowiedzi.'; }
+function bugReport() {
+  modal(`<h3>ZGŁOŚ BŁĄD</h3><p style="font-size:18px">Coś nie działa, odpowiedź jest źle oceniona albo masz pomysł na pytanie? Napisz.</p>
+    <textarea class="field" id="bugTxt" maxlength="2000" style="height:140px;font-size:20px" placeholder="Co się stało?"></textarea>
+    <button class="sbtn p" id="bugSend" style="margin-top:8px">WYŚLIJ</button>`);
+  $('#bugTxt').focus();
+  $('#bugSend').onclick = async () => {
+    const txt = $('#bugTxt').value.trim();
+    if (txt.length < 3) { toast('Napisz kilka słów.'); return; }
+    if (!SB) { toast('Zgłoszenia działają tylko online.'); return; }
+    $('#bugSend').disabled = true; $('#bugSend').textContent = '…';
+    try {
+      const ctx = `dzień ${today()}${run ? ' · pytanie ' + (run.i + 1) : ''} · ${navigator.userAgent.slice(0, 120)}`;
+      await SB.rpc('report_bug', {p_pack: PACK_ID, p_text: txt.slice(0, 2000), p_context: ctx.slice(0, 300), p_device: DEVICE});
+      document.querySelector('.modal').remove(); toast('Dzięki! Zgłoszenie wysłane.');
+    } catch { $('#bugSend').disabled = false; $('#bugSend').textContent = 'SPRÓBUJ PONOWNIE'; }
+  };
 }
 function modal(html) {
   const m = document.createElement('div'); m.className = 'modal';
@@ -222,14 +238,15 @@ function modal(html) {
 function toast(t) { const el = $('#toast'); el.textContent = t; el.classList.add('on'); clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove('on'), 2400); }
 
 // ================= round =================
-async function begin() {
-  const name = ($('#name').value || '').trim();
-  if (!name) { $('#err').textContent = 'Wpisz swoje imię, żeby trafić do rankingu.'; $('#name').focus(); return; }
-  if (!selRound || !roundState(selRound).open) return;
-  store.set('name', name);
+async function begin(day) {
+  if (!day) return;
+  clearInterval(cdTimer);
+  if (!isTest() && (day.date !== today() || results()[day.date])) { home(); return; }
+  const b = $('#begin'); if (b) { b.disabled = true; b.textContent = 'ŁADOWANIE…'; }
+  let R;
+  try { R = await loadRound(day); } catch (e) { console.warn(e); toast('Nie udało się wczytać pytań. Sprawdź internet.'); home(); return; }
   try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); } catch {}
-  const R = roundById(selRound);
-  run = {round: R, i: 0, depth: 0, score: 0, results: [], stats: await loadStats(), player: name};
+  run = {round: R, day, i: 0, depth: 0, score: 0, results: [], stats: await loadStats()};
   $('#home').hidden = true;
   $('#hud').hidden = false; updHud();
   await camTo(yAt(0) - TAGY(), 1500);
@@ -402,10 +419,10 @@ function showReveal(tier, answer, pts, why, share, q) {
 // ================= end of round =================
 async function finishRound() {
   busy = false; $('#hud').hidden = true; $('#card').hidden = true;
-  const rec = {round: run.round.id, title: run.round.title, score: run.score, date: today(), player: run.player,
+  const rec = {date: run.day.date, n: run.day.n, round: run.round.id, title: run.round.title, score: run.score,
     results: run.results.map(r => ({qid: r.qid, prompt: r.prompt, answer: r.answer, raw: r.raw, tier: r.tier, points: r.points, rejected: r.rejected})), status: 'local'};
   if (isTest()) { rec.status = 'test'; showLog(rec, false); return; }
-  const all = results(); all[run.round.id] = rec; store.set('results', all);
+  const all = results(); all[rec.date] = rec; store.set('results2', all);
   if (SB) {
     try {
       const answers = [];
@@ -413,38 +430,45 @@ async function finishRound() {
         r.rejected.forEach(x => answers.push({question_id: r.qid, answer_key: null, raw: x.slice(0, 200), accepted: false, corrected: false}));
         if (r.answer) answers.push({question_id: r.qid, answer_key: r.key, raw: (r.raw || r.answer).slice(0, 200), accepted: true, corrected: !!r.corrected, tier: r.tier, points: r.points});
       });
-      rec.status = await SB.rpc('submit_round', {p_pack: PACK_ID, p_round: run.round.id, p_device: DEVICE, p_player: run.player.slice(0, 40), p_score: run.score, p_answers: answers, p_daily: !!CFG.oneRoundPerDay});
+      rec.status = await SB.rpc('submit_round', {p_pack: PACK_ID, p_round: run.round.id, p_device: DEVICE, p_player: 'gracz', p_score: run.score, p_answers: answers, p_daily: false});
     } catch (e) { console.warn(e); rec.status = 'error'; }
-    all[run.round.id] = rec; store.set('results', all);
+    all[rec.date] = rec; store.set('results2', all);
   }
   showLog(rec, false);
 }
-function showLog(rec, fromHome) {
-  const R = roundById(rec.round);
-  const L = $('#log'); L.hidden = false;
+async function showLog(rec, fromHome) {
+  let R;
+  try { R = await loadRound(dayByDate(rec.date)); } catch { toast('Nie udało się wczytać pytań.'); return; }
+  clearInterval(cdTimer);
+  $('#home').hidden = true; $('#krill').hidden = true;
+  const L = $('#log'); L.hidden = false; L.scrollTop = 0;
   const depth = rec.score * 10;
-  const share = `KRILLION BCC · ${rec.title} 🌊 ${depth.toLocaleString('pl-PL')} m (${rec.score}/700)\n${rec.results.map(r => EMOJI[r.tier || 'miss']).join('')}`;
+  const share = `KRILLION BCC · ${rec.title} (${fmtDate(rec.date)}) 🌊 ${depth.toLocaleString('pl-PL')} m (${rec.score}/700)\n${rec.results.map(r => EMOJI[r.tier || 'miss']).join('')}\n${location.origin + location.pathname}`;
   const rejected = rec.results.flatMap(r => (r.rejected || []).map(x => ({qid: r.qid, prompt: r.prompt, raw: x})));
   const reported = store.get('reported', {});
-  L.innerHTML = `<div class="head"><div style="letter-spacing:.3em;color:var(--muted)">DZIENNIK NURKOWANIA · ${esc(rec.title.toUpperCase())}</div>
+  L.innerHTML = `<div class="head"><div style="letter-spacing:.3em;color:var(--muted)">DZIENNIK NURKOWANIA · ${esc(rec.title.toUpperCase())} · ${esc(fmtDate(rec.date).toUpperCase())}</div>
     <div class="big">${depth.toLocaleString('pl-PL')}<span> m</span></div>
     <div style="color:#c7d6ee">${rec.score} / 700 pkt · ${zoneName(depth)}</div>
     <div class="sq">${rec.results.map(r => `<i style="--c:${r.tier ? CAT[r.tier].color : '#3d4f6e'}"></i>`).join('')}</div>
-    <div class="row"><button class="sbtn p" id="copyBtn">SKOPIUJ WYNIK</button><button class="sbtn" id="upBtn">▲ NA POWIERZCHNIĘ</button></div>
-    ${rec.status === 'ok' ? '<p style="color:#6af0bb;font-size:18px">Wynik zapisany. Dzięki za nurkowanie!</p>' : rec.status === 'error' ? '<p style="color:var(--orange);font-size:18px">Nie udało się zapisać wyniku (brak połączenia?).</p>' : rec.status === 'test' ? '<p style="color:var(--gold);font-size:18px">Tryb testowy: ten wynik nie został zapisany.</p>' : rec.status === 'duplicate' || rec.status === 'daily' ? '<p style="color:var(--muted);font-size:18px">Ten wynik nie trafi do statystyk (runda już zagrana na tym urządzeniu).</p>' : ''}
+    <div class="row"><button class="sbtn p" id="copyBtn">UDOSTĘPNIJ WYNIK</button><button class="sbtn" id="upBtn">▲ NA POWIERZCHNIĘ</button></div>
+    ${rec.status === 'error' ? '<p style="color:var(--orange);font-size:18px">Wynik jest zapisany w tej przeglądarce, ale nie trafił do statystyk (brak połączenia?).</p>' : rec.status === 'test' ? '<p style="color:var(--gold);font-size:18px">Tryb testowy: ten wynik nie został zapisany.</p>' : '<p style="color:#6af0bb;font-size:18px">Wynik zapisany w tej przeglądarce. Wróć jutro po nową rundę!</p>'}
   </div>
   <div class="panel"><h3>JAK CI POSZŁO NA TLE INNYCH</h3><div id="dist"><svg viewBox="0 0 600 220" width="100%" style="display:block"></svg></div><p id="distTxt" style="text-align:center;font-size:22px;margin:6px 0 0"></p><p id="distNote" style="text-align:center;font-size:16px;color:var(--muted);margin:2px 0 0"></p></div>
   ${rejected.length ? `<div class="panel"><h3>ODPOWIEDZI, KTÓRE NIE PRZESZŁY</h3><p style="font-size:18px;color:var(--muted)">Jeśli Twoim zdaniem któraś powinna się liczyć, zgłoś ją. Przejrzymy zgłoszenia.</p>
     ${rejected.map((x, i) => { const key = rec.round + '|' + x.qid + '|' + E.norm(x.raw); return `<div class="rej"><span><b>„${esc(x.raw)}”</b><br><small style="color:var(--muted)">${esc(x.prompt)}</small></span><button data-rep="${i}" ${reported[key] || !SB ? 'disabled' : ''}>${reported[key] ? 'ZGŁOSZONO ✓' : SB ? 'TA ODPOWIEDŹ POWINNA SIĘ LICZYĆ' : 'zgłoszenia online'}</button></div>`; }).join('')}</div>` : ''}
   <p style="text-align:center;color:var(--muted);font-size:18px">▼ kliknij pytanie, żeby zobaczyć wszystkie odpowiedzi ▼</p>
   ${rec.results.map((r, i) => { const c = r.tier ? CAT[r.tier] : {color: '#5d739c', name: 'Pusta sieć'}; return `<details class="q" style="--c:${c.color}" data-i="${i}"><summary><span class="qn">${i + 1}</span><span class="qt">${esc(r.prompt)}<small>${esc(r.answer || r.raw || '—')}</small></span><span class="qp">${r.points}<small>${esc(c.name)}</small></span></summary><div class="qb"><input class="field" placeholder="szukaj w odpowiedziach…" style="height:40px;font-size:20px"><div class="scroll"></div></div></details>`; }).join('')}
-  ${SB ? `<div class="panel" style="margin-top:12px"><h3>RANKING · ${esc(rec.title.toUpperCase())}</h3><div id="lb">Ładowanie…</div></div>` : ''}`;
-  $('#copyBtn').onclick = async () => { try { await navigator.clipboard.writeText(share); toast('Skopiowano wynik'); } catch { modal(`<h3>SKOPIUJ WYNIK</h3><textarea class="field" style="height:110px;font-size:18px">${esc(share)}</textarea>`); } };
+  <div class="links" style="margin-top:14px"><button id="lBug2">ZGŁOŚ BŁĄD</button></div>`;
+  $('#lBug2').onclick = bugReport;
+  $('#copyBtn').onclick = async () => {
+    try { if (navigator.share && /Mobi|Android|iPhone/i.test(navigator.userAgent)) { await navigator.share({text: share}); return; } } catch {}
+    try { await navigator.clipboard.writeText(share); toast('Skopiowano wynik'); } catch { modal(`<h3>SKOPIUJ WYNIK</h3><textarea class="field" style="height:120px;font-size:18px">${esc(share)}</textarea>`); }
+  };
   $('#upBtn').onclick = async () => { L.hidden = true; $('#tagWrap').hidden = true; $('#lines').innerHTML = ''; run = null; await camTo(0, fromHome ? 600 : 2600); home(); };
   L.querySelectorAll('[data-rep]').forEach(b => b.onclick = async () => {
     const x = rejected[+b.dataset.rep]; b.disabled = true; b.textContent = '…';
     try {
-      await SB.rpc('report_answer', {p_pack: PACK_ID, p_round: rec.round, p_question: x.qid, p_raw: x.raw.slice(0, 200), p_player: (rec.player || '').slice(0, 40), p_device: DEVICE});
+      await SB.rpc('report_answer', {p_pack: PACK_ID, p_round: rec.round, p_question: x.qid, p_raw: x.raw.slice(0, 200), p_player: '', p_device: DEVICE});
       const rep = store.get('reported', {}); rep[rec.round + '|' + x.qid + '|' + E.norm(x.raw)] = 1; store.set('reported', rep);
       b.textContent = 'ZGŁOSZONO ✓';
     } catch { b.disabled = false; b.textContent = 'SPRÓBUJ PONOWNIE'; }
@@ -465,11 +489,7 @@ function showLog(rec, fromHome) {
     inp.oninput = draw;
   });
   drawDist(rec);
-  if (SB) SB.rpc('leaderboard', {p_pack: PACK_ID, p_round: rec.round}).then(rows => {
-    $('#lb').innerHTML = rows && rows.length ? `<table class="lb">${rows.map((x, i) => `<tr><td>${i + 1}.</td><td>${esc(x.player)}</td><td>${(x.score * 10).toLocaleString('pl-PL')} m</td></tr>`).join('')}</table>` : 'Jeszcze nikt.';
-  }).catch(() => { $('#lb').textContent = 'Nie udało się wczytać rankingu.'; });
 }
-
 // ================= score distribution =================
 const PRIOR_MEAN = 290, PRIOR_SD = 95, MIN_REAL = 15;
 const erf = x => { const s = Math.sign(x); x = Math.abs(x); const t = 1 / (1 + .3275911 * x); return s * (1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - .284496736) * t + .254829592) * t * Math.exp(-x * x)); };
@@ -513,31 +533,33 @@ async function drawDist(rec) {
 
 // ================= admin (?admin) =================
 async function admin() {
-  $('#home').hidden = false;
+  $('#home').hidden = false; $('#krill').hidden = true;
   $('#home').innerHTML = `<div class="panel" style="margin-top:20px"><h3>PANEL AUTORA</h3>${SB ? `<input class="field" id="ak" placeholder="hasło admina" value="${esc(store.get('adminKey', ''))}"><button class="sbtn p" id="ago" style="margin-top:8px">POKAŻ STATYSTYKI</button><div id="adm" style="margin-top:12px"></div>` : '<p>Uzupełnij config.js, żeby zobaczyć statystyki.</p>'}</div>`;
   if (!SB) return;
   $('#ago').onclick = async () => {
     const key = $('#ak').value.trim(); store.set('adminKey', key);
     $('#adm').textContent = 'Ładowanie…';
     try {
-      const [st, counts] = await Promise.all([SB.rpc('admin_stats', {p_key: key, p_pack: PACK_ID}), SB.rpc('answer_counts', {p_pack: PACK_ID})]);
+      const [st, counts] = await Promise.all([SB.rpc('admin_stats', {p_key: key, p_pack: PACK_ID}), SB.rpc('answer_counts', {p_pack: PACK_ID}), Promise.all(DAYS.map(loadRound))]);
       if (!st) { $('#adm').textContent = 'Złe hasło.'; return; }
-      $('#adm').insertAdjacentHTML('beforebegin', '<button class="sbtn p" id="testMode" style="margin:8px 0">▶ TRYB TESTOWY: ZAGRAJ WSZYSTKIE RUNDY</button>');
+      if (!$('#testMode')) $('#adm').insertAdjacentHTML('beforebegin', '<button class="sbtn p" id="testMode" style="margin:8px 0">▶ TRYB TESTOWY: ZAGRAJ DOWOLNY DZIEŃ</button>');
       const cnt = {}; for (const r of counts || []) { const q = cnt[r.question_id] || (cnt[r.question_id] = {total: 0, counts: {}}); q.counts[r.answer_key] = +r.n; q.total += +r.n; }
       const by = (arr, q) => (arr || []).filter(x => x.question_id === q);
-      $('#adm').innerHTML = `<p>Zagrane rundy: ${(st.plays || []).map(p => `${esc(p.round)}: ${p.n}`).join(' · ') || '0'}</p><button class="sbtn" id="csv">POBIERZ WSZYSTKIE ODPOWIEDZI (CSV)</button>` +
-        PACK.rounds.map(R => `<h3 style="margin-top:14px">${esc(R.title.toUpperCase())}</h3>` + R.questions.map(q => {
+      const plays = Object.fromEntries((st.plays || []).map(p => [p.round, p.n]));
+      $('#adm').innerHTML = `<button class="sbtn" id="csv">POBIERZ WSZYSTKIE ODPOWIEDZI (CSV)</button>
+        <h3 style="margin-top:14px">ZGŁOSZONE BŁĘDY (${(st.bugs || []).length})</h3>${(st.bugs || []).map(b => `<div class="rej"><span>${esc(b.text)}<br><small style="color:var(--muted)">${esc(new Date(b.created_at).toLocaleString('pl-PL'))} · ${esc(b.context || '')}</small></span></div>`).join('') || '<p>Brak.</p>'}` +
+        DAYS.map(d => { const R = ROUNDS[d.date]; return `<h3 style="margin-top:14px">RUNDA ${d.n} · ${esc(fmtDate(d.date).toUpperCase())} · ${plays[R.id] || 0} GIER</h3>` + R.questions.map(q => {
           const s = cnt[q.id] || {total: 0, counts: {}};
           const top = q.answers.map(a => ({a, n: s.counts[a.key] || 0, lt: E.liveTier(a, s).tier})).filter(x => x.n).sort((x, y) => y.n - x.n);
           return `<details class="q" style="--c:#4de3ff"><summary><span class="qn">•</span><span class="qt">${esc(q.prompt)}<small>${s.total} odpowiedzi · ${by(st.rejected, q.id).length} odrzuconych · ${by(st.reports, q.id).length} zgłoszeń</small></span><span></span></summary><div class="qb">
             <table class="lb">${top.map(x => `<tr><td>${esc(x.a.t)}</td><td style="color:var(--muted)">${esc(CAT[x.a.c].name)} → <span style="color:${CAT[x.lt].color}">${esc(CAT[x.lt].name)}</span></td><td>${x.n}×</td></tr>`).join('') || '<tr><td>brak</td></tr>'}</table>
             <h4 style="font-weight:400;color:var(--orange)">ZGŁOSZONE</h4><div class="chips">${by(st.reports, q.id).map(x => `<span class="chip">${esc(x.raw)} ×${x.n}</span>`).join('') || '—'}</div>
             <h4 style="font-weight:400;color:var(--muted)">ODRZUCONE</h4><div class="chips">${by(st.rejected, q.id).map(x => `<span class="chip">${esc(x.raw)} ×${x.n}</span>`).join('') || '—'}</div></div></details>`;
-        }).join('')).join('');
-      $('#testMode').onclick = () => { store.set('adminTest', true); history.replaceState(null, '', location.pathname); home(); };
+        }).join(''); }).join('');
+      $('#testMode').onclick = () => { store.set('adminTest', true); window.history.replaceState(null, '', location.pathname); home(); };
       $('#csv').onclick = async () => {
         const rows = await SB.rpc('admin_export', {p_key: key, p_pack: PACK_ID});
-        const head = ['created_at', 'round', 'question_id', 'player', 'raw', 'answer_key', 'accepted', 'corrected'];
+        const head = ['created_at', 'round', 'question_id', 'raw', 'answer_key', 'accepted', 'corrected', 'tier', 'points'];
         const csv = [head.join(',')].concat((rows || []).map(r => head.map(h => '"' + String(r[h] ?? '').replace(/"/g, '""') + '"').join(','))).join('\n');
         const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], {type: 'text/csv'})); a.download = 'krillion-bcc-odpowiedzi.csv'; a.click();
       };
@@ -547,8 +569,9 @@ async function admin() {
 
 // ================= boot =================
 const QS = new URLSearchParams(location.search);
-if (QS.has('reset')) { store.set('results', {}); store.set('reported', {}); history.replaceState(null, '', location.pathname); }
+if (QS.has('reset')) { store.set('results2', {}); store.set('reported', {}); window.history.replaceState(null, '', location.pathname); }
 buildWorld(); setCam(0);
 $('#krill').innerHTML = S.krill(3);
 if (QS.has('admin')) admin(); else home();
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !run && !$('#home').hidden && !QS.has('admin')) home(); });
 }

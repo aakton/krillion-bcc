@@ -224,6 +224,21 @@ table.lb td:last-child{text-align:right;color:var(--cyan)}
 #toast{position:fixed;z-index:45;left:50%;bottom:24px;transform:translateX(-50%);padding:6px 14px;background:rgba(16,29,51,.95);clip-path:var(--chamfer);font-size:19px;opacity:0;transition:opacity .3s;pointer-events:none}
 #toast.on{opacity:1}
 @media (max-width:520px){html,body{font-size:20px}.card{right:12px}.hbox{min-width:88px;padding:5px 10px 7px}.hbox b{font-size:24px}.dots i{width:11px;height:11px}#snd{top:auto;bottom:118px}}
+
+.anim .fa{animation:frA .5s steps(1) infinite}.anim .fb{visibility:hidden;animation:frB .5s steps(1) infinite}
+@keyframes frA{50%{visibility:hidden}}@keyframes frB{50%{visibility:visible}}
+.lure{filter:drop-shadow(0 0 6px rgba(255,233,160,.55))}.goldkrill{filter:drop-shadow(0 0 10px rgba(255,209,102,.7))}
+.jelly{position:absolute;animation:jfloat 9s ease-in-out infinite;pointer-events:none}
+@keyframes jfloat{50%{transform:translate(14px,-26px)}}
+.todaybox{text-align:center;padding:12px 14px 8px}.todaybox .todayp:last-child{margin-bottom:2px}
+.today{max-width:620px;margin:0 auto 4px;text-align:center;font-size:clamp(21px,5.4vw,30px);letter-spacing:.14em;color:#fff;text-shadow:0 0 14px rgba(77,227,255,.45)}
+.today.done{color:#6af0bb;text-shadow:0 0 14px rgba(106,240,187,.35)}
+.todayp{max-width:620px;margin:4px auto 4px;text-align:center;color:#c7d6ee;font-size:20px}
+.todayp b{color:var(--gold);font-weight:400}
+.days{display:grid;grid-template-columns:repeat(auto-fill,minmax(74px,1fr));gap:6px}
+.days .rb{font-size:22px;padding:6px 2px}.days .rb small{font-size:13px}
+.begin{white-space:nowrap;overflow:hidden;text-overflow:clip}
+@media (max-width:420px){.begin{letter-spacing:.12em;font-size:22px;padding:14px 8px}}
 </style>
 </head>
 <body>
@@ -257,10 +272,10 @@ table.lb td:last-child{text-align:right;color:var(--cyan)}
 <section id="log" hidden></section>
 <div id="toast"></div>
 
-<script src="config.js"></script>
-<script src="questions.js"></script>
-<script src="engine.js"></script>
-<script src="sprites.js"></script>
-<script src="game.js"></script>
+<script src="config.js?v=2"></script>
+<script src="questions.js?v=2"></script>
+<script src="engine.js?v=2"></script>
+<script src="sprites.js?v=2"></script>
+<script src="game.js?v=2"></script>
 </body>
 </html>

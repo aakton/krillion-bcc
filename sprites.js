@@ -1,102 +1,119 @@
-/* Krillion BCC — pixel sprites drawn as SVG rects. Each map row is a string; '.' is transparent. */
+/* Krillion BCC — pixel sprites drawn as SVG rects. Each map row is a string; '.' is transparent.
+   Sprites have a dark outline (o), a main colour (a), a shade (b) and a highlight (h). Optional
+   animation frames (legs, tentacles, fins) are drawn as two layers that the CSS swaps. */
 (function (root) {
   'use strict';
-  function sprite(map, pal, px = 4, cls = '') {
-    const h = map.length, w = Math.max(...map.map(r => r.length));
-    let rects = '';
+  function rects(map, pal, dy = 0) {
+    let out = '';
     map.forEach((row, y) => {
       let x = 0;
       while (x < row.length) {
         const ch = row[x];
         if (ch === '.' || !pal[ch]) { x++; continue; }
         let run = 1; while (row[x + run] === ch) run++;
-        rects += `<rect x="${x}" y="${y}" width="${run}" height="1" fill="${pal[ch]}"/>`;
+        out += `<rect x="${x}" y="${y + dy}" width="${run}" height="1" fill="${pal[ch]}"/>`;
         x += run;
       }
     });
-    return `<svg class="px ${cls}" viewBox="0 0 ${w} ${h}" width="${w * px}" height="${h * px}" shape-rendering="crispEdges" aria-hidden="true">${rects}</svg>`;
+    return out;
+  }
+  function sprite(map, pal, px = 4, cls = '', frames = null) {
+    const all = frames ? map.concat(frames[0]) : map;
+    const h = all.length, w = Math.max(...all.map(r => r.length));
+    let body = rects(map, pal);
+    if (frames) body += `<g class="fa">${rects(frames[0], pal, map.length)}</g><g class="fb">${rects(frames[1], pal, map.length)}</g>`;
+    return `<svg class="px ${cls}" viewBox="0 0 ${w} ${h}" width="${w * px}" height="${h * px}" shape-rendering="crispEdges" aria-hidden="true">${body}</svg>`;
   }
 
   const KRILL = [
-    '..............c...c.',
-    '.............c...c..',
-    '............c...c...',
-    '.....aaaaaaaa..c....',
-    '..aaabbbbbbbbaa.....',
-    'a.abbcbbcbbcbbbwka..',
-    'aabbbbbbbbbbbbbbaa..',
-    'a..aabbbbbbbbbaa....',
-    '....c.c..c..c.c.....',
-    '...c.c..c..c.c......',
+    '..........................c...c.',
+    '.........................c...c..',
+    '........................c...c...',
+    '...........ooooooooooooooc.c....',
+    '........oooohhhhhhhhhhhhhoo.....',
+    '......oohhhaaaaaaaaaaaaaaahoo...',
+    '...ooohaaaaaaaaaaaaaaaaaaawwko..',
+    '.oohaaaabaaaabaaaabaaaaaaawkkao.',
+    'ohhoaaaabaaaabaaaabaaaaaaaaaaao.',
+    'oaaoobaabbaaabbaaabbaaaaaaaaoo..',
+    '.ooo.obbbbbbbbbbbbbbbbbbbbbbo...',
+    '......ooooooooooooooooooooooo...',
+  ];
+  const KRILL_LEGS = [
+    ['.......l...l...l...l...l...l....', '......l...l...l...l...l...l.....'],
+    ['......l...l...l...l...l...l.....', '.......l...l...l...l...l...l....'],
   ];
   const BUBBLES = [
-    '....aaaa......',
-    '..aabbbbaa....',
-    '.abbwwbbbba...',
-    '.abwbbbbbba...',
-    'abbbbbbbbbba..',
-    'abbbbbbbbbba..',
-    '.abbbbbbbba...',
-    '.aabbbbbbaa...',
-    '...aaaaaa.aaa.',
-    '.........abwba',
-    '..aaa....abbba',
-    '.abwba....aaa.',
-    '.abbba........',
-    '..aaa.........',
+    '.....oooo.......',
+    '...oohhbboo.....',
+    '..ohhwbbbbbo....',
+    '..ohwbbbbbbo....',
+    '.ohbbbbbbbbbo...',
+    '.ohbbbbbbbbao...',
+    '..obbbbbbbao....',
+    '..ooabbbaaoo....',
+    '....oooooo.ooo..',
+    '..........ohwbo.',
+    '..ooo.....obbao.',
+    '.ohwbo.....ooo..',
+    '.obbao..........',
+    '..ooo...........',
   ];
   const PUFFER = [
-    '....o..o..o....',
-    '..o.aaaaaaa.o..',
-    '...aabbbbbbaa..',
-    '.oabbbbbbbbbbao',
-    '.abbwkbbbbbbbba',
-    'oabbkkbbbbbbbaaa',
-    '.abbbbbbbbbbbaaa',
-    '.aabbybbbbbbba.a',
-    'o.abbbbbbbbbba..',
-    '...aabbbbbbaa...',
-    '..o.aaaaaaa.o...',
-    '....o..o..o.....',
+    '.....s...s...s.....',
+    '...s.ooooooooo.s...',
+    '....oohhhhhhhoo....',
+    '..sohhaaaaaaaaho.s.',
+    '..ohaawwkaaaaaaao..',
+    '.sohaawkkaaaaaaaooo',
+    '..ohaaaaaaaaaaaaoao',
+    '.sobaarrbaaaaaabooo',
+    '..obbaaaaaaaaabbo..',
+    '..s.obbbbbbbbbbo.s.',
+    '.....ooooooooooo...',
+    '....s...s...s......',
   ];
   const FISH = [
-    '..aaaa...a',
-    '.abbbbaaaa',
-    'akbbbbbbaa',
-    '.abbbbaaaa',
-    '..aaaa...a',
+    '...oooo....oo',
+    '..ohhhhoo.oao',
+    '.ohaaaaaaooao',
+    'owkaaaaaaaaao',
+    'oaaabbbbbbooao',
+    '.obbbbbboo.oo',
+    '..oooooo.....',
   ];
   const SQUID = [
-    '.....aa.....',
-    '....abba....',
-    '...abbbba...',
-    '..abbbbbba..',
-    '..abbbbbba..',
-    '.abbbbbbbba.',
-    '.abwkbbwkba.',
-    '.abbbbbbbba.',
-    '..abbbbbba..',
-    '..a.b.ab.a..',
-    '.a.b..a.b.a.',
-    '.a.b.a..b.a.',
-    'a..b.a...b.a',
-    '...b..a..b..',
-    '..b...a...b.',
+    '......oo......',
+    '.....ohho.....',
+    '....ohaaho....',
+    '...ohaaaaho...',
+    '..ohaaaaaaao..',
+    '..oaaaaaaaao..',
+    '.ohaaaaaaaaao.',
+    '.oawwkaawwkao.',
+    '.oaakkaaakkao.',
+    '..obbbbbbbbo..',
+    '..oooooooooo..',
+  ];
+  const SQUID_ARMS = [
+    ['..a..a..a..a..', '.a..a....a..a.', '.a...a..a...a.', 'a....a..a....a', '.....a..a.....'],
+    ['..a..a..a..a..', '..a.a....a.a..', '.a..a....a..a.', '.a..a....a..a.', 'a....a..a....a'],
   ];
   const ANGLER = [
-    '.......yy..........',
-    '......yyyy.........',
-    '.......yy..........',
-    '........c..........',
-    '.........c.........',
-    '....aaaaaaaa.......',
-    '..aabbbbbbbbaa.....',
-    '.abbbbbbbbbbbbaa..a',
-    'abbwkbbbbbbbbbbbaaa',
-    'abbkkbbbbbbbbbbbbaa',
-    'awbwbwbbbbbbbbbbaaa',
-    '.w.w.wabbbbbbbbaa.a',
-    '.......aaaaaaaa....',
+    '.........yyy..........',
+    '........yhyyy.........',
+    '.........yyy..........',
+    '..........c...........',
+    '...........c..........',
+    '.....ooooooooo........',
+    '...oohhhhhhhhhoo.....o',
+    '..ohaaaaaaaaaaaaoo..oo',
+    '.ohaawwkaaaaaaaaaaoooo',
+    'ohaaawkkaaaaaaaaaaaaao',
+    'owawawaaaaaaaaaaaaaaao',
+    'o.w.w.wobbbbbbbbbbaaoo',
+    '.o.....obbbbbbbbbboo.o',
+    '........oooooooooo....',
   ];
   const BOAT = [
     '.........k..............',
@@ -110,20 +127,33 @@
     '.kkkkkkkkkkkkkkkkkkkkk..',
     '..kkkkkkkkkkkkkkkkkkk...',
   ];
-  const STAR = ['..y..', '.yyy.', 'yyyyy', '.yyy.', '..y..'];
+  const STAR = ['...y...', '..yhy..', '.yyhyy.', 'yhhwhhy', '.yyhyy.', '..yhy..', '...y...'];
+  const JELLY = [
+    '...oooooo...',
+    '.oohhhhhhoo.',
+    'ohhaaaaaaaho',
+    'oaaaaaaaaaao',
+    'obbbbbbbbbbo',
+    '.oooooooooo.',
+  ];
+  const JELLY_TENT = [
+    ['.a..a..a..a.', '..a..a..a..a', '.a..a..a..a.', '..a.....a...'],
+    ['..a..a..a..a', '.a..a..a..a.', '..a..a..a..a', '...a.....a..'],
+  ];
 
   const PAL = {
-    krill: {a: '#ff6b8b', b: '#e8395f', c: '#ff8fa8', w: '#ffffff', k: '#0b0f1e'},
-    gold: {a: '#ffe9a8', b: '#ffd166', c: '#ffe08a', w: '#ffffff', k: '#3a2a00'},
-    plankton: {a: '#d7e3f2', b: '#7f9cc0', w: '#ffffff'},
-    puffer: {o: '#ffb35c', a: '#c96a10', b: '#ff9f43', w: '#ffffff', k: '#1b0f05', y: '#ffe0a8'},
-    fish: {a: '#2a9fbf', b: '#4de3ff', k: '#04202a'},
-    squid: {a: '#a51c1c', b: '#ff5252', w: '#ffffff', k: '#1a0505'},
-    angler: {a: '#4b3290', b: '#9d7bff', w: '#efe9ff', k: '#120a2a', y: '#ffd166', c: '#bfa7ff'},
+    krill: {o: '#5c1230', a: '#ff5d7a', b: '#c8314f', h: '#ffb3c4', w: '#ffffff', k: '#0b0f1e', c: '#ff9db3', l: '#ff7d97'},
+    gold: {o: '#6b4300', a: '#ffd166', b: '#e0a526', h: '#fff2c4', w: '#ffffff', k: '#3a2a00', c: '#ffe08a', l: '#ffc94a'},
+    plankton: {o: '#5a7196', h: '#ffffff', w: '#ffffff', b: '#a9bfdc', a: '#7f9cc0'},
+    puffer: {s: '#ffcf8f', o: '#6a3405', a: '#ff9f43', b: '#d0701c', h: '#ffd29e', w: '#ffffff', k: '#1b0f05', r: '#e35d2b'},
+    fish: {o: '#0a3a4a', a: '#4de3ff', b: '#2a9fbf', h: '#b8f6ff', w: '#ffffff', k: '#04202a'},
+    squid: {o: '#4a0a0a', a: '#ff5252', b: '#c02a2a', h: '#ffa0a0', w: '#ffffff', k: '#1a0505'},
+    angler: {o: '#1c0f40', a: '#9d7bff', b: '#6b4ad0', h: '#cbb8ff', w: '#f4efff', k: '#120a2a', y: '#ffe9a0', c: '#bfa7ff'},
+    jelly: {o: '#3b5c8a', a: '#9ad8ff', b: '#5fa8e0', h: '#e3f6ff'},
     boat: {k: '#0e1a2e', p: '#ff5d8f', w: '#ffd166'},
-    star: {y: '#ffd166'},
-    shadow: {a: '#0a1626', b: '#0a1626', k: '#0a1626', c: '#0a1626', w: '#0a1626'},
+    star: {y: '#ffd166', h: '#fff2c4', w: '#ffffff'},
   };
+  const SHADOW = c => new Proxy({}, {get: (t, k) => (k === '.' ? undefined : c)});
 
   function school(px) {
     const f = sprite(FISH, PAL.fish, px);
@@ -131,17 +161,18 @@
   }
   const ICON = {
     plankton: px => sprite(BUBBLES, PAL.plankton, px),
-    'too-clever': px => sprite(PUFFER, PAL.puffer, px),
+    'too-clever': px => sprite(PUFFER, PAL.puffer, px, 'bob'),
     schooler: px => school(Math.max(2, px - 1)),
-    rare: px => sprite(SQUID, PAL.squid, px),
-    'deep-cut': px => sprite(ANGLER, PAL.angler, px),
-    krillion: px => sprite(KRILL, PAL.gold, px, 'goldkrill'),
-    miss: px => sprite(BUBBLES, {a: '#3d4f6e', b: '#26344d', w: '#5d739c'}, px),
+    rare: px => sprite(SQUID, PAL.squid, px, 'anim', SQUID_ARMS),
+    'deep-cut': px => sprite(ANGLER, PAL.angler, px, 'lure'),
+    krillion: px => sprite(KRILL, PAL.gold, px, 'goldkrill anim', KRILL_LEGS),
+    miss: px => sprite(BUBBLES, {o: '#26344d', a: '#3d4f6e', b: '#2f405c', h: '#5d739c', w: '#5d739c'}, px),
   };
   root.Sprites = {
     sprite, PAL, ICON,
-    krill: (px = 4) => sprite(KRILL, PAL.krill, px, 'krill'),
-    fish: (px = 3, pal = PAL.shadow) => sprite(FISH, pal, px),
+    krill: (px = 4) => sprite(KRILL, PAL.krill, px, 'krill anim', KRILL_LEGS),
+    fish: (px = 3, col = '#0a1626') => sprite(FISH, SHADOW(col), px),
+    jelly: (px = 3) => sprite(JELLY, PAL.jelly, px, 'anim', JELLY_TENT),
     boat: (px = 4) => sprite(BOAT, PAL.boat, px),
     star: (px = 3) => sprite(STAR, PAL.star, px),
   };
