@@ -45,7 +45,7 @@ button{cursor:pointer}
 .cap.l{left:4%}.cap.r{right:58px}
 .cap.zone{color:rgba(200,220,245,.75);letter-spacing:.14em}
 .fish{position:absolute;left:0;opacity:.85;animation:swim linear infinite}
-@keyframes swim{from{transform:translateX(-80px) scaleX(var(--dir))}to{transform:translateX(calc(100vw + 80px)) scaleX(var(--dir))}}
+@keyframes swim{from{transform:translateX(-80px) scaleX(calc(-1 * var(--dir)))}to{transform:translateX(calc(100vw + 80px)) scaleX(calc(-1 * var(--dir)))}}
 .kelp{position:absolute;bottom:auto;transform-origin:50% 100%;animation:sway 5s ease-in-out infinite}
 @keyframes sway{50%{transform:skewX(4deg)}}
 .seabed{position:absolute;left:0;right:0;background:linear-gradient(180deg,#0b1222,#05080f)}
@@ -272,10 +272,10 @@ table.lb td:last-child{text-align:right;color:var(--cyan)}
 <section id="log" hidden></section>
 <div id="toast"></div>
 
-<script src="config.js?v=2"></script>
-<script src="questions.js?v=2"></script>
-<script src="engine.js?v=2"></script>
-<script src="sprites.js?v=2"></script>
-<script src="game.js?v=2"></script>
+<script src="config.js?v=3"></script>
+<script src="questions.js?v=3"></script>
+<script src="engine.js?v=3"></script>
+<script src="sprites.js?v=3"></script>
+<script src="game.js?v=3"></script>
 </body>
 </html>

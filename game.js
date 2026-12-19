@@ -319,7 +319,21 @@ function submit() {
   const d = $('#dock .drow'); d.classList.remove('jolt'); void d.offsetWidth; d.classList.add('jolt');
   g.select();
 }
-function timeUp() { stopTimer(); if (!busy) finishQ(null, $('#guess').value.trim(), false, 'Czas minął'); }
+function timeUp() {
+  stopTimer();
+  if (busy) return;
+  // time is up: whatever is typed in the box counts as the answer (a suggestion shown in the box is accepted too)
+  const raw = $('#guess').value.trim();
+  if (raw) {
+    if (pending && raw === pending.t) { finishQ(pending, pending.raw, true); return; }
+    const q = run.round.questions[run.i], m = E.match(q, q._idx, raw);
+    if (m.kind === 'exact') { finishQ(m.answer, raw, false); return; }
+    if (m.kind === 'suggest') { finishQ(m.answer, raw, true); return; }
+    const k = E.norm(raw);
+    if (k && !run.cur.seen.has(k)) { run.cur.seen.add(k); run.cur.rejected.push(raw); }
+  }
+  finishQ(null, raw, false, 'Czas minął');
+}
 
 async function finishQ(answer, raw, corrected, why) {
   busy = true; stopTimer();
